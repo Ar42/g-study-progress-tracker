@@ -30,13 +30,14 @@ export function NoteItemModal({ state, folderName, onClose, onSubmit }: NoteItem
   const normalized = normalizeLink(link);
   const linkOk = !isFile || Boolean(parseUrl(normalized));
   const info = isFile && linkOk && link.trim() ? classifyLink(normalized) : null;
-  const nameError = submitted && !name.trim() ? "Give it a name" : undefined;
+  // Files: the title is optional (the link is used when it's left empty). Folders still need a name.
+  const nameError = submitted && !isFile && !name.trim() ? "Give it a name" : undefined;
   const linkError = submitted && isFile ? (!link.trim() ? "Paste the link" : !linkOk ? "That doesn't look like a web link" : undefined) : undefined;
 
   const submit = () => {
     setSubmitted(true);
-    if (!name.trim() || (isFile && (!link.trim() || !linkOk))) return;
-    onSubmit({ name: name.trim().replace(/\s+/g, " "), link: isFile ? normalized : "" });
+    if ((!isFile && !name.trim()) || (isFile && (!link.trim() || !linkOk))) return;
+    onSubmit({ name: (name.trim() || normalized).replace(/\s+/g, " "), link: isFile ? normalized : "" });
   };
 
   // Paste a link first? Suggest a name from it.
@@ -75,7 +76,7 @@ export function NoteItemModal({ state, folderName, onClose, onSubmit }: NoteItem
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing && e.target instanceof HTMLInputElement) {
             e.preventDefault();
-            // Link entered but no name yet → jump to the name field instead of erroring.
+            // Link first, then the (optional) title: Enter in the link field moves on to the title.
             if (e.target.id === "note-link" && !name.trim()) {
               suggestName();
               document.getElementById("note-name")?.focus();
@@ -112,7 +113,7 @@ export function NoteItemModal({ state, folderName, onClose, onSubmit }: NoteItem
             {info.host && <span className="text-fg-subtle">· {info.host}</span>}
           </p>
         )}
-        <Field label="Name" htmlFor="note-name" required error={nameError}>
+        <Field label={isFile ? "Title" : "Name"} htmlFor="note-name" required={!isFile} error={nameError} hint={isFile ? "Optional — the link is used if you leave it empty." : undefined}>
           <Input
             id="note-name"
             value={name}

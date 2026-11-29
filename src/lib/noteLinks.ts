@@ -4,7 +4,24 @@
  * instead of the browser.
  */
 
-export type LinkKind = "gdoc" | "gsheet" | "gslide" | "gform" | "gdrive" | "youtube" | "pdf" | "web";
+export type LinkKind =
+  | "gdoc"
+  | "gsheet"
+  | "gslide"
+  | "gform"
+  | "gdrawing"
+  | "gdrive"
+  | "gfolder"
+  | "gsites"
+  | "gcalendar"
+  | "gmeet"
+  | "gkeep"
+  | "gclassroom"
+  | "gmaps"
+  | "gcolab"
+  | "youtube"
+  | "pdf"
+  | "web";
 
 export interface LinkInfo {
   readonly kind: LinkKind;
@@ -18,16 +35,29 @@ const LABEL: Record<LinkKind, string> = {
   gsheet: "Google Sheets",
   gslide: "Google Slides",
   gform: "Google Forms",
+  gdrawing: "Google Drawings",
   gdrive: "Google Drive",
+  gfolder: "Google Drive folder",
+  gsites: "Google Sites",
+  gcalendar: "Google Calendar",
+  gmeet: "Google Meet",
+  gkeep: "Google Keep",
+  gclassroom: "Google Classroom",
+  gmaps: "Google Maps",
+  gcolab: "Google Colab",
   youtube: "YouTube",
   pdf: "PDF",
   web: "Link",
 };
 
 export function parseUrl(raw: string): URL | null {
+  const t = raw.trim();
+  // Browsers accept things like "https://not a link"; a real link has no spaces and a dotted host.
+  if (!t || /\s/.test(t)) return null;
   try {
-    const u = new URL(raw.trim());
-    return u.protocol === "http:" || u.protocol === "https:" ? u : null;
+    const u = new URL(t);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    return u.hostname.includes(".") || u.hostname === "localhost" ? u : null;
   } catch {
     return null;
   }
@@ -51,7 +81,17 @@ export function classifyLink(raw: string): LinkInfo {
     else if (path.startsWith("/spreadsheets/")) kind = "gsheet";
     else if (path.startsWith("/presentation/")) kind = "gslide";
     else if (path.startsWith("/forms/")) kind = "gform";
-  } else if (host === "drive.google.com") kind = "gdrive";
+    else if (path.startsWith("/drawings/")) kind = "gdrawing";
+  } else if (host === "forms.gle") kind = "gform";
+  else if (host === "drive.google.com") {
+    kind = /\/folders\/|\/folderview|\/embeddedfolderview/.test(path) ? "gfolder" : "gdrive";
+  } else if (host === "sites.google.com") kind = "gsites";
+  else if (host === "calendar.google.com" || (host === "google.com" && path.startsWith("/calendar"))) kind = "gcalendar";
+  else if (host === "meet.google.com") kind = "gmeet";
+  else if (host === "keep.google.com") kind = "gkeep";
+  else if (host === "classroom.google.com") kind = "gclassroom";
+  else if (host === "maps.google.com" || host === "maps.app.goo.gl" || ((host === "google.com" || host === "goo.gl") && path.startsWith("/maps"))) kind = "gmaps";
+  else if (host === "colab.research.google.com") kind = "gcolab";
   else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtu.be") kind = "youtube";
   else if (/\.pdf$/i.test(path)) kind = "pdf";
   return { kind, label: LABEL[kind], host };
@@ -63,6 +103,7 @@ const GOOGLE_APPS: Partial<Record<LinkKind, { android: string; ios: string }>> =
   gsheet: { android: "com.google.android.apps.docs.editors.sheets", ios: "googlesheets" },
   gslide: { android: "com.google.android.apps.docs.editors.slides", ios: "googleslides" },
   gdrive: { android: "com.google.android.apps.docs", ios: "googledrive" },
+  gfolder: { android: "com.google.android.apps.docs", ios: "googledrive" },
 };
 
 export type MobileOs = "android" | "ios" | null;

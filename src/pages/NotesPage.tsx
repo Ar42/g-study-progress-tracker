@@ -1,6 +1,6 @@
 import { useMemo, useState, type DragEvent } from "react";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ChevronRight, FolderInput, FolderPlus, Home, Link2, Pencil, Search, SearchX, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronRight, FolderInput, FolderPlus, Home, Link2, ListPlus, Pencil, Search, SearchX, Trash2 } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, ErrorState, IconButton, Input, ListSkeleton, PageHeader } from "../components/ui";
 import { cn } from "../lib/cn";
 import { classifyLink } from "../lib/noteLinks";
@@ -11,6 +11,7 @@ import { useNotes } from "../features/notes/hooks/useNotes";
 import { NoteLink } from "../features/notes/components/NoteLink";
 import { NoteIcon } from "../features/notes/components/NoteIcon";
 import { NoteItemModal, type NoteEditorState } from "../features/notes/components/NoteItemModal";
+import { BulkAddModal } from "../features/notes/components/BulkAddModal";
 import { MoveNoteModal } from "../features/notes/components/MoveNoteModal";
 
 const DRAG_TYPE = "application/x-note-id";
@@ -23,7 +24,8 @@ export interface NotesPageProps {
 export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
   const shared = drive === "SHARED_NOTES";
   const label = shared ? "Shared Drive" : "My Drive";
-  const { items, isLoading, isFetching, refetch, error, writable, create, update, move, remove } = useNotes(drive);
+  const { items, isLoading, isFetching, refetch, error, writable, create, createMany, update, move, remove } = useNotes(drive);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<NoteEditorState | null>(null);
@@ -82,6 +84,9 @@ export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
           <>
             <Button variant="secondary" icon={<FolderPlus className="size-4" />} disabled={!writable} onClick={() => setEditor({ type: "FOLDER", parentId: folderId })}>
               New folder
+            </Button>
+            <Button variant="secondary" icon={<ListPlus className="size-4" />} disabled={!writable} onClick={() => setBulkOpen(true)}>
+              Bulk upload
             </Button>
             <Button icon={<Link2 className="size-4" />} disabled={!writable} onClick={() => setEditor({ type: "FILE", parentId: folderId })}>
               Add file
@@ -248,6 +253,9 @@ export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
         />
       )}
 
+      {bulkOpen && (
+        <BulkAddModal folderName={folderName} onClose={() => setBulkOpen(false)} onSubmit={(files, onItem) => createMany(files, folderId, onItem)} />
+      )}
       {moving && (
         <MoveNoteModal
           item={moving}

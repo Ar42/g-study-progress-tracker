@@ -1,13 +1,18 @@
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import { NOTES_SCRIPT_VERSION, SHARED_DRIVE_SCRIPT_VERSION } from "../../../config/constants";
-import { generateRowId } from "../../../lib/id";
+import { generateRowId, generateRowIds } from "../../../lib/id";
 import { descendantIds, withRepairedParents } from "../../../lib/noteTree";
 import { useDeleteNotesMutation, useGetNotesQuery, useSaveNoteMutation, type DriveKey } from "../../../services/studyApi";
 import { useSyncStatus } from "../../../services/syncStatus";
 import type { NoteItem } from "../../../types";
 
 const EMPTY: NoteItem[] = [];
+
+export interface BulkFileInput {
+  readonly name: string;
+  readonly link: string;
+}
 const message = (e: unknown) =>
   (typeof e === "object" && e && "message" in e && typeof e.message === "string" && e.message) || "Couldn't save to Google Sheet.";
 
@@ -42,6 +47,40 @@ export function useNotes(drive: DriveKey = "NOTES") {
       return save(item, true, fields.type === "FOLDER" ? `Folder “${item.name}” created` : `Added “${item.name}”`);
     },
     [save],
+  );
+
+  /**
+   * Adds many files to one folder, one row at a time. `onItem` reports each
+   * file's outcome as it happens (for a live progress list). Resolves with the
+   * files that failed, so they can be retried.
+   */
+  const createMany = useCallback(
+    async (
+      files: readonly BulkFileInput[],
+      parentId: string,
+      onItem?: (index: number, status: "uploading" | "done" | "failed", error?: string) => void,
+    ): Promise<{ saved: number; failed: BulkFileInput[] }> => {
+      const now = new Date().toISOString();
+      const ids = generateRowIds("nl", files.length);
+      const failed: BulkFileInput[] = [];
+      let saved = 0;
+      for (const [i, f] of files.entries()) {
+        onItem?.(i, "uploading");
+        const item: NoteItem = { id: ids[i], type: "FILE", name: f.name, link: f.link, parentId, createdAt: now, updatedAt: now };
+        try {
+          await saveNote({ drive, item, isNew: true }).unwrap();
+          saved++;
+          onItem?.(i, "done");
+        } catch (e) {
+          failed.push(f);
+          onItem?.(i, "failed", message(e));
+        }
+      }
+      if (failed.length === 0) toast.success(`Added ${saved} ${saved === 1 ? "file" : "files"}`);
+      else toast.error(`Added ${saved} of ${files.length} files`, { description: `${failed.length} failed — copy them from the upload window to retry.` });
+      return { saved, failed };
+    },
+    [saveNote, drive],
   );
 
   const update = useCallback(
@@ -80,6 +119,7 @@ export function useNotes(drive: DriveKey = "NOTES") {
     error: error ? ("message" in error ? String(error.message) : "Couldn't load notes.") : null,
     writable,
     create,
+    createMany,
     update,
     move,
     remove,
