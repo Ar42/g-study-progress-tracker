@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Lock, User } from "lucide-react";
 import { Button, Field, IconButton, Input } from "../components/ui";
 import { Logo } from "../components/ui/Logo";
-import { isAuthenticated, login } from "../features/auth/session";
+import { currentRole, homeFor, isAuthenticated, login } from "../features/auth/session";
 import { ThemeToggle } from "../layouts/ThemeToggle";
 
 export function LoginPage() {
@@ -13,14 +13,19 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const from = (location.state as { from?: string } | null)?.from ?? "/";
-  if (isAuthenticated()) return <Navigate to={from} replace />;
+  const from = (location.state as { from?: string } | null)?.from;
+  const role = currentRole();
+  if (isAuthenticated() && role) return <Navigate to={role === "owner" && from ? from : homeFor(role)} replace />;
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (login(username, password)) navigate(from, { replace: true });
-    else setError("That username and password don't match.");
+    setBusy(true);
+    const result = await login(username, password);
+    setBusy(false);
+    if (result.ok) navigate(result.role === "owner" && from ? from : homeFor(result.role), { replace: true });
+    else setError(result.error);
   };
 
   return (
@@ -72,7 +77,7 @@ export function LoginPage() {
               />
             </div>
           </Field>
-          <Button type="submit" className="mt-2 w-full" disabled={!username || !password}>
+          <Button type="submit" className="mt-2 w-full" disabled={!username || !password} loading={busy}>
             Sign in
           </Button>
         </form>

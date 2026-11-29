@@ -2,6 +2,54 @@ import { env } from "../config/env";
 import { SHEET_NAME, SHEET_SOURCE, type SheetKey, type SheetSource } from "../config/constants";
 import { parseCsv } from "../lib/csv";
 import { useSyncStatus } from "./syncStatus";
+import { logout, sessionToken } from "../features/auth/session";
+
+/* ------------------------------------------------------------ server proxy */
+
+/** Same-origin Netlify function that holds the script URL/key and checks the session. */
+const PROXY = "/.netlify/functions/sheet";
+
+/** Session expired or revoked: sign out and go to the login page. */
+function sessionExpired(): never {
+  logout();
+  if (!location.pathname.startsWith("/login")) location.assign("/login");
+  throw new Error("Your session has expired. Please sign in again.");
+}
+
+async function proxyFetch(init: RequestInit & { query?: string }): Promise<Response> {
+  const token = sessionToken();
+  if (!token) sessionExpired();
+  const res = await fetch(`${PROXY}${init.query ?? ""}`, {
+    ...init,
+    cache: "no-store",
+    headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401) sessionExpired();
+  if (res.status === 403) throw new Error("You don't have access to this.");
+  return res;
+}
+
+/** Server-auth read: no CSV fallback (the sheet should not be public). */
+async function readViaProxy(key: SheetKey): Promise<SheetTable> {
+  const res = await proxyFetch({ query: `?sheet=${encodeURIComponent(SHEET_NAME[key])}` });
+  let json: ReadResponse;
+  try {
+    json = (await res.json()) as ReadResponse;
+  } catch {
+    throw new Error("The server returned an unexpected reply. Check APPS_SCRIPT_URL in Netlify.");
+  }
+  const source = SHEET_SOURCE[key];
+  if (json.status === "error") {
+    if (/not found/i.test(json.message ?? "")) {
+      useSyncStatus.getState().setScriptVersion(json.version ?? 1, source);
+      return { rows: [], missing: true };
+    }
+    throw new Error(json.message?.replace(/^Error:\s*/, "") || "Couldn't read the sheet.");
+  }
+  if (!Array.isArray(json.rows)) throw new Error("The Apps Script didn't return rows. Deploy the latest Code.gs.");
+  useSyncStatus.getState().setScriptVersion(json.version ?? 1, source);
+  return { rows: json.rows, missing: Boolean(json.missing) };
+}
 
 /* ------------------------------------------------------------------ reads */
 
@@ -95,6 +143,7 @@ const CSV_URL: Record<SheetKey, () => string> = {
   SESSIONS: () => env.sessionsSheetCsvUrl,
   SETTINGS: () => env.settingsSheetCsvUrl,
   NOTES: () => env.notesSheetCsvUrl,
+  SHARED_NOTES: () => env.sharedNotesSheetCsvUrl,
   EXAMS: () => env.examsSheetCsvUrl,
 };
 
@@ -112,6 +161,7 @@ async function readViaCsv(key: SheetKey): Promise<SheetTable> {
 }
 
 export async function readTable(key: SheetKey): Promise<SheetTable> {
+  if (env.serverAuth) return readViaProxy(key);
   return (await readViaScript(key)) ?? (await readViaCsv(key));
 }
 
@@ -132,14 +182,17 @@ let queue: Promise<unknown> = Promise.resolve();
 
 async function post(action: WriteAction, key: SheetKey, payload: Record<string, unknown>) {
   const sheetName = SHEET_NAME[key];
-  const res = await fetch(adminUrlFor(key), {
+  const body = JSON.stringify({ action, domain: key, sheetName, payload: { ...payload, domain: key, sheetName } });
+  const res = env.serverAuth
+    ? await proxyFetch({ method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, keepalive: true, body })
+    : await fetch(adminUrlFor(key), {
     method: "POST",
     // text/plain avoids a CORS preflight, which Apps Script cannot answer.
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     // Lets the request finish even if the page reloads or closes mid-save,
     // so there's no need for a "changes may not be saved" prompt.
     keepalive: true,
-    body: JSON.stringify({ action, domain: key, sheetName, payload: { ...payload, domain: key, sheetName } }),
+    body,
   });
   if (!res.ok) throw new Error(`Apps Script responded with ${res.status}.`);
   const json = (await res.json()) as ScriptResponse;

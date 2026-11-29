@@ -37,6 +37,12 @@ export const env = {
   settingsSheetCsvUrl: deriveTabCsvUrl("Settings"),
   notesSheetCsvUrl: deriveTabCsvUrl("My Drive"),
   examsSheetCsvUrl: deriveTabCsvUrl("Exams"),
+  /**
+   * Server auth: sign-in and every sheet request go through the Netlify functions
+   * (credentials + script URL stay on the server). Enables the Shared Drive.
+   */
+  serverAuth: import.meta.env.VITE_SERVER_AUTH === "true",
+  sharedNotesSheetCsvUrl: deriveTabCsvUrl("Shared Drive"),
   adminUrl: (import.meta.env.VITE_ADMIN_URL as string | undefined) || DEFAULT_ADMIN_URL,
   secondAdminUrl,
   secondSheetCsvUrl,

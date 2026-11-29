@@ -1,7 +1,7 @@
 import type { StudyDomain } from "../types";
 
 /** Every sheet tab the app talks to. */
-export type SheetKey = StudyDomain | "LOG" | "SESSIONS" | "SETTINGS" | "NOTES" | "EXAMS";
+export type SheetKey = StudyDomain | "LOG" | "SESSIONS" | "SETTINGS" | "NOTES" | "SHARED_NOTES" | "EXAMS";
 
 /**
  * Which spreadsheet (and Apps Script deployment) a tab lives in.
@@ -17,6 +17,7 @@ export const SHEET_SOURCE: Record<SheetKey, SheetSource> = {
   SESSIONS: "STUDY",
   SETTINGS: "STUDY",
   NOTES: "STUDY",
+  SHARED_NOTES: "STUDY",
   EXAMS: "STUDY",
 };
 
@@ -28,6 +29,7 @@ export const SHEET_NAME: Record<SheetKey, string> = {
   SESSIONS: "Study Sessions",
   SETTINGS: "Settings",
   NOTES: "My Drive",
+  SHARED_NOTES: "Shared Drive",
   EXAMS: "Exams",
 };
 
@@ -48,6 +50,9 @@ export const EXAMS_SCRIPT_VERSION = 6;
 
 /** Code.gs v7: "Units" column (partial progress) on the BCS and IT tabs. */
 export const UNITS_SCRIPT_VERSION = 7;
+
+/** Code.gs v8: the "Shared Drive" tab and the server access key. */
+export const SHARED_DRIVE_SCRIPT_VERSION = 8;
 
 /** Default: ask to confirm sessions longer than this when finishing (minutes). */
 export const DEFAULT_CONFIRM_OVER_MINUTES = 240;

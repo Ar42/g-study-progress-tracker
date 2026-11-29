@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { NOTES_SCRIPT_VERSION } from "../../../config/constants";
+import { NOTES_SCRIPT_VERSION, SHARED_DRIVE_SCRIPT_VERSION } from "../../../config/constants";
 import { generateRowId } from "../../../lib/id";
 import { descendantIds, withRepairedParents } from "../../../lib/noteTree";
-import { useDeleteNotesMutation, useGetNotesQuery, useSaveNoteMutation } from "../../../services/studyApi";
+import { useDeleteNotesMutation, useGetNotesQuery, useSaveNoteMutation, type DriveKey } from "../../../services/studyApi";
 import { useSyncStatus } from "../../../services/syncStatus";
 import type { NoteItem } from "../../../types";
 
@@ -12,19 +12,19 @@ const message = (e: unknown) =>
   (typeof e === "object" && e && "message" in e && typeof e.message === "string" && e.message) || "Couldn't save to Google Sheet.";
 
 /** Notes data (orphans shown at top level) plus create / edit / move / delete. */
-export function useNotes() {
-  const { data, isLoading, isFetching, error, refetch } = useGetNotesQuery();
+export function useNotes(drive: DriveKey = "NOTES") {
+  const { data, isLoading, isFetching, error, refetch } = useGetNotesQuery(drive);
   const scriptVersion = useSyncStatus((s) => s.scriptVersion);
   const [saveNote] = useSaveNoteMutation();
   const [deleteNotes] = useDeleteNotesMutation();
 
   const items = useMemo(() => withRepairedParents(data?.items ?? EMPTY), [data]);
-  const writable = (scriptVersion ?? 0) >= NOTES_SCRIPT_VERSION;
+  const writable = (scriptVersion ?? 0) >= (drive === "SHARED_NOTES" ? SHARED_DRIVE_SCRIPT_VERSION : NOTES_SCRIPT_VERSION);
 
   const save = useCallback(
     async (item: NoteItem, isNew: boolean, ok?: string) => {
       try {
-        await saveNote({ item, isNew }).unwrap();
+        await saveNote({ drive, item, isNew }).unwrap();
         if (ok) toast.success(ok);
         return true;
       } catch (e) {
@@ -32,7 +32,7 @@ export function useNotes() {
         return false;
       }
     },
-    [saveNote],
+    [saveNote, drive],
   );
 
   const create = useCallback(
@@ -60,7 +60,7 @@ export function useNotes() {
     async (item: NoteItem) => {
       const ids = item.type === "FOLDER" ? [...descendantIds(items, item.id).reverse(), item.id] : [item.id];
       try {
-        await deleteNotes(ids).unwrap();
+        await deleteNotes({ drive, ids }).unwrap();
         toast.success(`Deleted “${item.name}”`);
         return true;
       } catch (e) {
@@ -68,7 +68,7 @@ export function useNotes() {
         return false;
       }
     },
-    [items, deleteNotes],
+    [items, deleteNotes, drive],
   );
 
   return {

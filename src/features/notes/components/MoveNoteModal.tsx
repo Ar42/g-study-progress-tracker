@@ -24,11 +24,13 @@ export interface MoveNoteModalProps {
   readonly items: readonly NoteItem[];
   readonly onClose: () => void;
   readonly onMove: (targetId: string, targetName: string) => void;
+  /** Name of the drive root, e.g. "My Drive". */
+  readonly rootLabel?: string;
 }
 
 /** Pick the destination folder. Works on phones (no drag needed). */
-export function MoveNoteModal({ item, items, onClose, onMove }: MoveNoteModalProps) {
-  const rows = useMemo(() => [{ id: "", name: "My Drive (top level)", depth: 0 }, ...folderRows(items)], [items]);
+export function MoveNoteModal({ item, items, onClose, onMove, rootLabel = "My Drive" }: MoveNoteModalProps) {
+  const rows = useMemo(() => [{ id: "", name: `${rootLabel} (top level)`, depth: 0 }, ...folderRows(items)], [items, rootLabel]);
   const [target, setTarget] = useState<string | null>(null);
   const chosen = rows.find((r) => r.id === target);
 

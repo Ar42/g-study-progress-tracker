@@ -6,6 +6,7 @@ import { cn } from "../lib/cn";
 import { classifyLink } from "../lib/noteLinks";
 import { canMoveTo, childrenOf, descendantIds, pathTo } from "../lib/noteTree";
 import type { NoteItem } from "../types";
+import type { DriveKey } from "../services/studyApi";
 import { useNotes } from "../features/notes/hooks/useNotes";
 import { NoteLink } from "../features/notes/components/NoteLink";
 import { NoteIcon } from "../features/notes/components/NoteIcon";
@@ -14,8 +15,15 @@ import { MoveNoteModal } from "../features/notes/components/MoveNoteModal";
 
 const DRAG_TYPE = "application/x-note-id";
 
-export function NotesPage() {
-  const { items, isLoading, isFetching, refetch, error, writable, create, update, move, remove } = useNotes();
+export interface NotesPageProps {
+  /** "NOTES" = your private My Drive, "SHARED_NOTES" = the Shared Drive. */
+  readonly drive?: DriveKey;
+}
+
+export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
+  const shared = drive === "SHARED_NOTES";
+  const label = shared ? "Shared Drive" : "My Drive";
+  const { items, isLoading, isFetching, refetch, error, writable, create, update, move, remove } = useNotes(drive);
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<NoteEditorState | null>(null);
@@ -29,7 +37,7 @@ export function NotesPage() {
   const folder = items.find((i) => i.id === requested && i.type === "FOLDER") ?? null;
   const folderId = folder?.id ?? "";
   const crumbs = useMemo(() => (folder ? pathTo(items, folder.id) : []), [items, folder]);
-  const folderName = folder?.name ?? "My Drive";
+  const folderName = folder?.name ?? label;
   const open = (id: string) => setParams(id ? { folder: id } : {});
 
   const q = query.trim().toLocaleLowerCase();
@@ -40,7 +48,7 @@ export function NotesPage() {
       .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "FOLDER" ? -1 : 1));
   }, [items, folderId, q]);
   const countIn = (id: string) => items.filter((i) => i.parentId === id).length;
-  const locationOf = (i: NoteItem) => pathTo(items, i.parentId).map((p) => p.name).join(" / ") || "My Drive";
+  const locationOf = (i: NoteItem) => pathTo(items, i.parentId).map((p) => p.name).join(" / ") || label;
 
   /* -------------------------------------------------------- drag & drop */
   const dragged = dragId ? items.find((i) => i.id === dragId) ?? null : null;
@@ -68,8 +76,8 @@ export function NotesPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="My Drive"
-        description="Your folders of links — notes, docs, exam dates, resources."
+        title={label}
+        description={shared ? "Study resources shared with your study partner — both of you can add and edit." : "Your folders of links — notes, docs, exam dates, resources."}
         actions={
           <>
             <Button variant="secondary" icon={<FolderPlus className="size-4" />} disabled={!writable} onClick={() => setEditor({ type: "FOLDER", parentId: folderId })}>
@@ -86,7 +94,7 @@ export function NotesPage() {
         <Card className="flex items-start gap-3 border-warning/30 bg-warning-soft p-4">
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warning" />
           <p className="text-sm text-fg-muted">
-            <span className="font-semibold text-fg">My Drive needs the latest Code.gs.</span> Copy everything in <code className="font-mono text-xs">Code.gs</code>,
+            <span className="font-semibold text-fg">{label} needs the latest Code.gs.</span> Copy everything in <code className="font-mono text-xs">Code.gs</code>,
             paste it over the code in Extensions → Apps Script, then Deploy → Manage deployments → edit → Version: <em>New version</em> → Deploy.
           </p>
         </Card>
@@ -111,7 +119,7 @@ export function NotesPage() {
                 overId === ROOT_DROP && "bg-primary-soft ring-2 ring-primary/40",
               )}
             >
-              <Home className="size-4" /> My Drive
+              <Home className="size-4" /> {label}
             </button>
             {!q &&
               crumbs.map((c, i) => (
@@ -133,14 +141,14 @@ export function NotesPage() {
               ))}
           </nav>
           <div className="sm:w-72">
-            <Input leading={<Search />} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search My Drive…" aria-label="Search My Drive" />
+            <Input leading={<Search />} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${label}…`} aria-label={`Search ${label}`} />
           </div>
         </div>
 
         {isLoading ? (
-          <ListSkeleton rows={6} label="Loading My Drive" trailing={false} />
+          <ListSkeleton rows={6} label={`Loading ${label}`} trailing={false} />
         ) : error ? (
-          <ErrorState title="Couldn't load My Drive" message={error} onRetry={refetch} retrying={isFetching} />
+          <ErrorState title={`Couldn't load ${label}`} message={error} onRetry={refetch} retrying={isFetching} />
         ) : list.length === 0 ? (
           q ? (
             <EmptyState icon={<SearchX />} title="Nothing matches" description="Try another word." />
@@ -244,6 +252,7 @@ export function NotesPage() {
         <MoveNoteModal
           item={moving}
           items={items}
+          rootLabel={label}
           onClose={() => setMoving(null)}
           onMove={(targetId, targetName) => {
             const m = moving;
@@ -262,11 +271,11 @@ export function NotesPage() {
           deleting?.type === "FOLDER" && deleteCount > 0 ? (
             <>
               <span className="font-medium text-fg">{deleting.name}</span> and the <span className="font-semibold text-fg">{deleteCount}</span>{" "}
-              {deleteCount === 1 ? "item" : "items"} inside it will be removed from the My Drive tab. Tip: move anything you want to keep out first.
+              {deleteCount === 1 ? "item" : "items"} inside it will be removed from the {label} tab. Tip: move anything you want to keep out first.
             </>
           ) : (
             <>
-              <span className="font-medium text-fg">{deleting?.name}</span> will be removed from the My Drive tab. {deleting?.type === "FILE" && "The linked document itself isn't touched."}
+              <span className="font-medium text-fg">{deleting?.name}</span> will be removed from the {label} tab. {deleting?.type === "FILE" && "The linked document itself isn't touched."}
             </>
           )
         }

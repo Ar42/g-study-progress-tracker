@@ -1,10 +1,11 @@
 import { NavLink } from "react-router-dom";
-import { BarChart3, ClipboardList, Code2, FolderClosed, LayoutDashboard, LogOut, NotebookPen, PieChart, Timer, X } from "lucide-react";
+import { BarChart3, ClipboardList, Code2, Users, FolderClosed, LayoutDashboard, LogOut, NotebookPen, PieChart, Timer, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { IconButton } from "../components/ui";
 import { Logo } from "../components/ui/Logo";
 import type { Subject } from "../types";
+import { env } from "../config/env";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface NavItem {
@@ -21,6 +22,7 @@ const SECTIONS: readonly { title?: string; items: readonly NavItem[] }[] = [
       { to: "/log", label: "Study log", icon: <NotebookPen /> },
       { to: "/exams", label: "Exams", icon: <ClipboardList /> },
       { to: "/drive", label: "My Drive", icon: <FolderClosed /> },
+      ...(env.serverAuth ? [{ to: "/shared-drive", label: "Shared Drive", icon: <Users /> }] : []),
       { to: "/it", label: "IT topics", icon: <Code2 /> },
     ],
   },

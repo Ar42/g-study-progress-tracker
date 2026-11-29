@@ -47,9 +47,16 @@
  *  - A "Units" column (JSON list of { unit, total, finished }) is APPENDED after
  *    the last column of "Sheet1" (BCS) and "IT" on the next save, if missing.
  *    No existing column or cell is moved, renamed or changed.
+ *
+ * v8 (shared drive + access key):
+ *  - New known tab "Shared Drive" (same columns as "My Drive"), created on first save.
+ *  - Optional access key: if the script property PROXY_KEY is set (Project
+ *    Settings → Script properties), every read and write must carry that key.
+ *    The app's server adds it; anyone calling this URL directly is refused.
+ *    With no PROXY_KEY set, the script behaves exactly as before.
  */
 
-var SCRIPT_VERSION = 7;
+var SCRIPT_VERSION = 8;
 
 /** Tabs the script may create on first write, with their header rows. */
 var KNOWN_TABS = {
@@ -58,6 +65,7 @@ var KNOWN_TABS = {
   "Study Sessions": ["Id", "Category", "Subject Id", "Subject", "Topic Id", "Topic", "Status", "Segments", "Note", "Updated At"],
   "Settings": ["Id", "Value"],
   "My Drive": ["Id", "Parent Id", "Type", "Name", "Link", "Created At", "Updated At"],
+  "Shared Drive": ["Id", "Parent Id", "Type", "Name", "Link", "Created At", "Updated At"],
   "Exams": ["Id", "Title", "Organization", "Type", "Priority", "Grade", "Salary Monthly", "Salary Gross",
     "Total Seats", "Seats Confirmed", "Circular Date", "Website", "Links", "Apply Deadline", "Applied",
     "Exam Date", "Exam Time", "Exam Date Estimated", "Centre Name", "Centre Map", "Centre Notes",
@@ -91,7 +99,13 @@ function migrateLegacyTab(name) {
 }
 
 /** Request plumbing that must never be written into a cell. */
-var NON_DATA_KEYS = { domain: true, sheetName: true, id1: true, id2: true };
+var NON_DATA_KEYS = { domain: true, sheetName: true, id1: true, id2: true, key: true };
+
+/** True when no PROXY_KEY is configured, or the request carries the matching key. */
+function keyOk(provided) {
+  var expected = PropertiesService.getScriptProperties().getProperty("PROXY_KEY");
+  return !expected || String(provided || "") === expected;
+}
 
 function json(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
@@ -140,6 +154,7 @@ function doGet(e) {
   if (params.action !== "read") {
     return json({ status: "success", message: "Google Apps Script Web App is active and healthy." });
   }
+  if (!keyOk(params.key)) return json({ status: "error", message: "Unauthorized" });
   try {
     var name = params.sheet || "Sheet1";
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
@@ -184,6 +199,7 @@ function doPost(e) {
     if (!e || !e.postData || !e.postData.contents) throw new Error("No postData received");
 
     var request = JSON.parse(e.postData.contents);
+    if (!keyOk(request.key)) throw new Error("Unauthorized");
     var action = request.action;
     var payload = request.payload;
     if (!action || !payload) throw new Error("Missing action or payload");

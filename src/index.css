@@ -83,6 +83,27 @@
   --shadow-pop: 0 24px 56px -12px rgb(0 0 0 / 0.55);
 }
 
+/*
+ * Shared Drive zone: a violet accent instead of teal, so it's obvious you're in
+ * the space your study partner can see. Set by SharedShell on <html>.
+ */
+:root[data-zone="shared"] {
+  --c-bg: #f7f5fc;
+  --c-primary: #6d28d9;
+  --c-primary-hover: #5b21b6;
+  --c-primary-soft: rgb(109 40 217 / 0.09);
+  --c-primary-fg: #ffffff;
+}
+:root[data-zone="shared"][data-theme="dark"] {
+  --c-bg: #13111f;
+  --c-surface: #1a1729;
+  --c-surface-2: #211d33;
+  --c-primary: #a78bfa;
+  --c-primary-hover: #c4b5fd;
+  --c-primary-soft: rgb(167 139 250 / 0.15);
+  --c-primary-fg: #1b0b3a;
+}
+
 @theme {
   --font-sans: "Inter", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
 

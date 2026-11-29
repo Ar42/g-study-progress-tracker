@@ -1,5 +1,5 @@
 import { createApi, fakeBaseQuery } from "@reduxjs/toolkit/query/react";
-import { EXAMS_SCRIPT_VERSION, NOTES_SCRIPT_VERSION, REQUIRED_SCRIPT_VERSION, SHEET_NAME, TIMER_SCRIPT_VERSION, WRITE_SETTLE_MS } from "../config/constants";
+import { EXAMS_SCRIPT_VERSION, NOTES_SCRIPT_VERSION, SHARED_DRIVE_SCRIPT_VERSION, REQUIRED_SCRIPT_VERSION, SHEET_NAME, TIMER_SCRIPT_VERSION, WRITE_SETTLE_MS } from "../config/constants";
 import type { Exam, LinkItem, ProgressUnit, LogEntry, NoteItem, SessionSegment, StudyDomain, StudyRow, StudySession } from "../types";
 import { readTable, writeRow } from "./sheetClient";
 import { rowsFromTable, toPayload } from "./rowMapper";
@@ -61,13 +61,16 @@ function assertExamsWritable(): void {
   }
 }
 
-let selectCachedNotes: (state: unknown) => NotesData | undefined = () => undefined;
+/** Which drive tab: your private "My Drive" or the "Shared Drive". */
+export type DriveKey = "NOTES" | "SHARED_NOTES";
+let selectCachedNotes: (state: unknown, drive: DriveKey) => NotesData | undefined = () => undefined;
 
 /** My Drive needs Code.gs v5 (the "My Drive" tab). */
-function assertNotesWritable(): void {
+function assertNotesWritable(drive: DriveKey): void {
   const v = useSyncStatus.getState().scriptVersion ?? 0;
-  if (v < NOTES_SCRIPT_VERSION) {
-    throw new Error("Update Code.gs in Apps Script to use My Drive, then try again.");
+  const needed = drive === "SHARED_NOTES" ? SHARED_DRIVE_SCRIPT_VERSION : NOTES_SCRIPT_VERSION;
+  if (v < needed) {
+    throw new Error(`Update Code.gs in Apps Script to use ${drive === "SHARED_NOTES" ? "the Shared Drive" : "My Drive"}, then try again.`);
   }
 }
 
@@ -446,14 +449,14 @@ export const studyApi = createApi({
 
     /* ------------------------------------------------------------ Notes */
 
-    getNotes: builder.query<NotesData, void>({
-      queryFn: async (_arg, api) => {
+    getNotes: builder.query<NotesData, DriveKey>({
+      queryFn: async (drive, api) => {
         const startedAt = Date.now();
         try {
-          const table = await readTable("NOTES");
+          const table = await readTable(drive);
           const data: NotesData = table.missing ? { items: [], missing: true } : { items: notesFromTable(table.rows), missing: false };
           if (readIsStale(startedAt)) {
-            const current = selectCachedNotes(api.getState());
+            const current = selectCachedNotes(api.getState(), drive);
             if (current) return { data: current };
           }
           return { data };
@@ -463,20 +466,20 @@ export const studyApi = createApi({
       },
     }),
 
-    saveNote: builder.mutation<null, { item: NoteItem; isNew: boolean }>({
-      queryFn: async ({ item, isNew }) => {
+    saveNote: builder.mutation<null, { drive: DriveKey; item: NoteItem; isNew: boolean }>({
+      queryFn: async ({ drive, item, isNew }) => {
         try {
-          assertNotesWritable();
-          await writeRow(isNew ? "CREATE" : "UPDATE", "NOTES", toNotePayload(item));
+          assertNotesWritable(drive);
+          await writeRow(isNew ? "CREATE" : "UPDATE", drive, toNotePayload(item));
           return { data: null };
         } catch (e) {
           if (isNew && alreadyExists(e)) return { data: null };
           return { error: toError(e) };
         }
       },
-      onQueryStarted: async ({ item }, { dispatch, queryFulfilled }) => {
+      onQueryStarted: async ({ drive, item }, { dispatch, queryFulfilled }) => {
         const patch = dispatch(
-          studyApi.util.updateQueryData("getNotes", undefined, (draft) => {
+          studyApi.util.updateQueryData("getNotes", drive, (draft) => {
             const i = draft.items.findIndex((x) => x.id === item.id);
             if (i === -1) draft.items.push(item);
             else draft.items[i] = item;
@@ -488,13 +491,13 @@ export const studyApi = createApi({
     }),
 
     /** Deletes several notes (a folder and everything inside it), one row at a time. */
-    deleteNotes: builder.mutation<null, string[]>({
-      queryFn: async (ids) => {
+    deleteNotes: builder.mutation<null, { drive: DriveKey; ids: string[] }>({
+      queryFn: async ({ drive, ids }) => {
         try {
-          assertNotesWritable();
+          assertNotesWritable(drive);
           for (const id of ids) {
             try {
-              await writeRow("DELETE", "NOTES", { id });
+              await writeRow("DELETE", drive, { id });
             } catch (e) {
               if (!(e instanceof Error && /not found/i.test(e.message))) throw e;
             }
@@ -504,10 +507,10 @@ export const studyApi = createApi({
           return { error: toError(e) };
         }
       },
-      onQueryStarted: async (ids, { dispatch, queryFulfilled }) => {
+      onQueryStarted: async ({ drive, ids }, { dispatch, queryFulfilled }) => {
         const gone = new Set(ids);
         const patch = dispatch(
-          studyApi.util.updateQueryData("getNotes", undefined, (draft) => {
+          studyApi.util.updateQueryData("getNotes", drive, (draft) => {
             draft.items = draft.items.filter((x) => !gone.has(x.id));
           }),
         );
@@ -585,8 +588,8 @@ export const studyApi = createApi({
 selectCachedExams = (state) =>
   studyApi.endpoints.getExams.select()(state as Parameters<ReturnType<typeof studyApi.endpoints.getExams.select>>[0]).data;
 
-selectCachedNotes = (state) =>
-  studyApi.endpoints.getNotes.select()(state as Parameters<ReturnType<typeof studyApi.endpoints.getNotes.select>>[0]).data;
+selectCachedNotes = (state, drive) =>
+  studyApi.endpoints.getNotes.select(drive)(state as Parameters<ReturnType<typeof studyApi.endpoints.getNotes.select>>[0]).data;
 
 selectCachedSessions = (state) =>
   studyApi.endpoints.getSessions.select()(state as Parameters<ReturnType<typeof studyApi.endpoints.getSessions.select>>[0]).data;

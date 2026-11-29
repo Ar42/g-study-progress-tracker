@@ -12,6 +12,8 @@ import { StudyLogPage } from "./pages/StudyLogPage";
 import { StudyTimeReportPage } from "./pages/StudyTimeReportPage";
 import { NotesPage, NotesRedirect } from "./pages/NotesPage";
 import { ExamsPage } from "./pages/ExamsPage";
+import { SharedShell } from "./layouts/SharedShell";
+import { env } from "./config/env";
 
 export default function App() {
   const theme = useTheme((s) => s.theme);
@@ -20,6 +22,13 @@ export default function App() {
       <Toaster theme={theme} position="top-center" richColors closeButton />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        {env.serverAuth && (
+          <Route element={<ProtectedRoute allow={["owner", "shared"]} />}>
+            <Route element={<SharedShell />}>
+              <Route path="shared-drive" element={<NotesPage drive="SHARED_NOTES" />} />
+            </Route>
+          </Route>
+        )}
         <Route element={<ProtectedRoute />}>
           <Route element={<AppShell />}>
             <Route index element={<DashboardPage />} />
