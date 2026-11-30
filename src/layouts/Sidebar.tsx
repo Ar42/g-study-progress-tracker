@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { BarChart3, ClipboardList, Code2, Users, FolderClosed, LayoutDashboard, LogOut, NotebookPen, PieChart, Timer, X } from "lucide-react";
+import { BarChart3, Library, ClipboardList, Code2, Users, FolderClosed, LayoutDashboard, LogOut, NotebookPen, PieChart, Timer, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { IconButton } from "../components/ui";
@@ -24,6 +24,7 @@ const SECTIONS: readonly { title?: string; items: readonly NavItem[] }[] = [
       { to: "/drive", label: "My Drive", icon: <FolderClosed /> },
       ...(env.serverAuth ? [{ to: "/shared-drive", label: "Shared Drive", icon: <Users /> }] : []),
       { to: "/it", label: "IT topics", icon: <Code2 /> },
+      { to: "/materials", label: "Study Materials", icon: <Library /> },
     ],
   },
   {

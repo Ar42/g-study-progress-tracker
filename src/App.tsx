@@ -12,6 +12,7 @@ import { StudyLogPage } from "./pages/StudyLogPage";
 import { StudyTimeReportPage } from "./pages/StudyTimeReportPage";
 import { NotesPage, NotesRedirect } from "./pages/NotesPage";
 import { ExamsPage } from "./pages/ExamsPage";
+import { StudyMaterialsPage } from "./pages/StudyMaterialsPage";
 import { SharedShell } from "./layouts/SharedShell";
 import { env } from "./config/env";
 
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="log" element={<StudyLogPage />} />
             <Route path="drive" element={<NotesPage />} />
             <Route path="exams" element={<ExamsPage />} />
+            <Route path="materials/*" element={<StudyMaterialsPage />} />
             {/* Old address — keeps bookmarks working. */}
             <Route path="notes" element={<NotesRedirect />} />
             <Route path="reports" element={<Navigate to="/reports/bcs" replace />} />
