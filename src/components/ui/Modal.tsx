@@ -12,12 +12,12 @@ export interface ModalProps {
   readonly description?: ReactNode;
   readonly children?: ReactNode;
   readonly footer?: ReactNode;
-  readonly size?: "sm" | "md" | "lg";
+  readonly size?: "sm" | "md" | "lg" | "xl";
   /** Disable dismissal while something is in flight. */
   readonly dismissible?: boolean;
 }
 
-const SIZES = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl" } as const;
+const SIZES = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl", xl: "max-w-5xl" } as const;
 
 /** Open modals, newest last — only the topmost one reacts to Escape. */
 const openStack: string[] = [];

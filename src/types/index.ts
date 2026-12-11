@@ -127,9 +127,10 @@ export interface NoteItem {
   readonly id: string;
   /** "" = top level. */
   readonly parentId: string;
-  readonly type: "FOLDER" | "FILE";
+  /** SHORTCUT (My Drive only) points at a Shared Drive item; see lib/noteShortcut. */
+  readonly type: "FOLDER" | "FILE" | "SHORTCUT";
   readonly name: string;
-  /** Files only. */
+  /** Files: the URL. Shortcuts: "shared:<id>". Folders: empty. */
   readonly link: string;
   readonly createdAt: string;
   readonly updatedAt: string;

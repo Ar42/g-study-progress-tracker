@@ -29,7 +29,7 @@ export function notesFromTable(table: readonly (readonly string[])[]): NoteItem[
     out.push({
       id,
       parentId: get(idx.parentId),
-      type: get(idx.type).toUpperCase() === "FOLDER" ? "FOLDER" : "FILE",
+      type: ((t) => (t === "FOLDER" || t === "SHORTCUT" ? t : "FILE"))(get(idx.type).toUpperCase()),
       name,
       link: get(idx.link),
       createdAt: get(idx.createdAt),
@@ -45,7 +45,7 @@ export function toNotePayload(n: NoteItem): Record<string, unknown> {
     parentId: n.parentId,
     type: n.type,
     name: n.name,
-    link: n.type === "FILE" ? n.link : "",
+    link: n.type === "FOLDER" ? "" : n.link,
     createdAt: n.createdAt,
     updatedAt: n.updatedAt,
   };

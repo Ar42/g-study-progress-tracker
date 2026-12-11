@@ -55,7 +55,7 @@ export function canMoveTo(items: readonly NoteItem[], item: NoteItem, targetFold
   if (targetFolderId === item.id) return false;
   const target = items.find((i) => i.id === targetFolderId);
   if (!target || target.type !== "FOLDER") return false;
-  return item.type === "FILE" || !descendantIds(items, item.id).includes(targetFolderId);
+  return item.type !== "FOLDER" || !descendantIds(items, item.id).includes(targetFolderId);
 }
 
 /** Items whose parent no longer exists are shown at the top level so nothing is ever hidden. */

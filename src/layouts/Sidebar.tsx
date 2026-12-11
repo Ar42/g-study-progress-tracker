@@ -22,7 +22,6 @@ const SECTIONS: readonly { title?: string; items: readonly NavItem[] }[] = [
       { to: "/log", label: "Study log", icon: <NotebookPen /> },
       { to: "/exams", label: "Exams", icon: <ClipboardList /> },
       { to: "/drive", label: "My Drive", icon: <FolderClosed /> },
-      ...(env.serverAuth ? [{ to: "/shared-drive", label: "Shared Drive", icon: <Users /> }] : []),
       { to: "/it", label: "IT topics", icon: <Code2 /> },
       { to: "/materials", label: "Study Materials", icon: <Library /> },
     ],
@@ -35,6 +34,8 @@ const SECTIONS: readonly { title?: string; items: readonly NavItem[] }[] = [
       { to: "/reports/it", label: "IT report", icon: <PieChart /> },
     ],
   },
+  // Kept apart from your own pages so it's clear what your study partner can see.
+  ...(env.serverAuth ? [{ title: "Shared", items: [{ to: "/shared-drive", label: "Shared Drive", icon: <Users /> }] }] : []),
 ];
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>

@@ -4,11 +4,19 @@ import { toast } from "sonner";
 import { Button, Field, IconButton, Input, Modal, SegmentedControl, Spinner, Textarea } from "../../../components/ui";
 import { cn } from "../../../lib/cn";
 import { normalizeLink, parseUrl } from "../../../lib/noteLinks";
+import { flattenTree, newNode, nodeError, type TreeNode } from "../../../lib/bulkTree";
+import { BulkTreeBuilder } from "./BulkTreeBuilder";
 import { NoteIcon } from "./NoteIcon";
 
 export interface BulkFile {
   readonly name: string;
   readonly link: string;
+  /** Defaults to FILE. */
+  readonly type?: "FOLDER" | "FILE";
+  /** Index of the parent folder in the same list; omitted = the current folder. */
+  readonly parent?: number;
+  /** Nesting level, for display. */
+  readonly depth?: number;
 }
 
 export type BulkItemStatus = "uploading" | "done" | "failed";
@@ -36,7 +44,7 @@ interface UploadState {
   readonly errors: (string | undefined)[];
 }
 
-type Mode = "rows" | "comma";
+type Mode = "rows" | "comma" | "tree";
 
 const ROWS_PER_ADD = 4;
 let nextId = 0;
@@ -75,6 +83,7 @@ export function BulkAddModal({ folderName, onClose, onSubmit }: BulkAddModalProp
   const [mode, setMode] = useState<Mode>("rows");
   const [rows, setRows] = useState<Row[]>(() => blankRows(ROWS_PER_ADD));
   const [commaText, setCommaText] = useState("");
+  const [tree, setTree] = useState<TreeNode[]>(() => [newNode("FOLDER", null)]);
   const [submitted, setSubmitted] = useState(false);
   const [upload, setUpload] = useState<UploadState | null>(null);
   const uploading = upload?.phase === "uploading";
@@ -93,8 +102,14 @@ export function BulkAddModal({ folderName, onClose, onSubmit }: BulkAddModalProp
   const filled = rows.filter((r) => r.url.trim() || r.title.trim());
   const errors = new Map(rows.map((r) => [r.id, rowError(r)]));
   const comma = parseCommaLinks(commaText);
-  const count = mode === "rows" ? filled.length : comma.files.length;
-  const valid = mode === "rows" ? filled.length > 0 && filled.every((r) => !errors.get(r.id)) : comma.files.length > 0 && comma.invalid.length === 0;
+  const treeEntries = flattenTree(tree);
+  const count = mode === "rows" ? filled.length : mode === "comma" ? comma.files.length : treeEntries.length;
+  const valid =
+    mode === "rows"
+      ? filled.length > 0 && filled.every((r) => !errors.get(r.id))
+      : mode === "comma"
+        ? comma.files.length > 0 && comma.invalid.length === 0
+        : treeEntries.length > 0 && tree.every((n) => !nodeError(n, tree));
 
   const patch = (id: number, p: Partial<Row>) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...p } : r)));
 
@@ -118,8 +133,10 @@ export function BulkAddModal({ folderName, onClose, onSubmit }: BulkAddModalProp
   const submit = async () => {
     setSubmitted(true);
     if (!valid) return;
-    const files =
-      mode === "comma"
+    const files: BulkFile[] =
+      mode === "tree"
+        ? treeEntries
+        : mode === "comma"
         ? comma.files
         : filled.map((r) => {
             const link = normalizeLink(r.url);
@@ -148,7 +165,7 @@ export function BulkAddModal({ folderName, onClose, onSubmit }: BulkAddModalProp
     <Modal
       open
       onClose={close}
-      size="lg"
+      size={mode === "tree" ? "xl" : "lg"}
       dismissible={!uploading}
       title="Bulk upload"
       description={`Into ${folderName}`}
@@ -163,7 +180,7 @@ export function BulkAddModal({ folderName, onClose, onSubmit }: BulkAddModalProp
               Cancel
             </Button>
             <Button onClick={() => void submit()} disabled={count === 0}>
-              Upload {count || ""} {count === 1 ? "file" : "files"}
+              Upload {count || ""} {mode === "tree" ? (count === 1 ? "item" : "items") : count === 1 ? "file" : "files"}
             </Button>
           </>
         )
@@ -180,10 +197,13 @@ export function BulkAddModal({ folderName, onClose, onSubmit }: BulkAddModalProp
             segments={[
               { value: "rows", label: "URL + title" },
               { value: "comma", label: "Comma-separated URLs" },
+              { value: "tree", label: "Folders & files" },
             ]}
           />
 
-          {mode === "comma" ? (
+          {mode === "tree" && <BulkTreeBuilder nodes={tree} onChange={setTree} showErrors={submitted} />}
+
+          {mode === "tree" ? null : mode === "comma" ? (
             <>
               <Field
                 label="URLs"
@@ -286,7 +306,7 @@ function UploadProgress({ state }: { readonly state: UploadState }) {
   const processed = done + failed;
   const finished = state.phase === "finished";
   const failedLinks = state.files
-    .filter((_, i) => state.status[i] === "failed")
+    .filter((f, i) => state.status[i] === "failed" && f.link)
     .map((f) => f.link)
     .join(", ");
 
@@ -324,7 +344,7 @@ function UploadProgress({ state }: { readonly state: UploadState }) {
         {state.files.map((f, i) => {
           const st = state.status[i];
           return (
-            <li key={i} className={cn("flex items-center gap-2.5 px-3 py-2", st === "done" && "bg-success-soft", st === "failed" && "bg-danger-soft")}>
+            <li key={i} style={{ paddingLeft: `${0.75 + (f.depth ?? 0) * 1.25}rem` }} className={cn("flex items-center gap-2.5 px-3 py-2", st === "done" && "bg-success-soft", st === "failed" && "bg-danger-soft")}>
               <span className="flex size-5 shrink-0 items-center justify-center">
                 {st === "done" ? (
                   <Check className="size-4 text-success" aria-label="Uploaded" />
@@ -336,10 +356,10 @@ function UploadProgress({ state }: { readonly state: UploadState }) {
                   <span className="size-1.5 rounded-full bg-fg-subtle/40" aria-label="Waiting" />
                 )}
               </span>
-              <NoteIcon type="FILE" link={f.link} className="size-4 shrink-0" />
+              <NoteIcon type={f.type ?? "FILE"} link={f.link} className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className={cn("block truncate text-sm", st === "done" ? "text-success" : st === "failed" ? "text-danger" : "text-fg")}>{f.name}</span>
-                {f.name !== f.link && <span className="block truncate text-xs text-fg-subtle">{f.link}</span>}
+                {f.link && f.name !== f.link && <span className="block truncate text-xs text-fg-subtle">{f.link}</span>}
                 {st === "failed" && state.errors[i] && <span className="block truncate text-xs text-danger/80">{state.errors[i]}</span>}
               </span>
             </li>

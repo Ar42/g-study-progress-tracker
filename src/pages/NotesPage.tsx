@@ -1,6 +1,9 @@
 import { useMemo, useState, type DragEvent } from "react";
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ChevronRight, FolderInput, FolderPlus, Home, Link2, ListPlus, Pencil, Search, SearchX, Trash2 } from "lucide-react";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { AlertTriangle, ChevronRight, Copy, FilePenLine, FolderInput, FolderPlus, Home, Link2, ListPlus, Pencil, Search, SearchX, Trash2, UserMinus, Users } from "lucide-react";
+import { shortcutTarget } from "../lib/noteShortcut";
+import { useGetNotesQuery } from "../services/studyApi";
+import { useSharing } from "../features/notes/hooks/useDriveTransfer";
 import { Button, Card, ConfirmDialog, EmptyState, ErrorState, IconButton, Input, ListSkeleton, PageHeader } from "../components/ui";
 import { cn } from "../lib/cn";
 import { classifyLink } from "../lib/noteLinks";
@@ -12,9 +15,14 @@ import { NoteLink } from "../features/notes/components/NoteLink";
 import { NoteIcon } from "../features/notes/components/NoteIcon";
 import { NoteItemModal, type NoteEditorState } from "../features/notes/components/NoteItemModal";
 import { BulkAddModal } from "../features/notes/components/BulkAddModal";
+import { BulkEditModal } from "../features/notes/components/BulkEditModal";
+import { TransferNoteModal } from "../features/notes/components/TransferNoteModal";
+import { currentRole } from "../features/auth/session";
+import { env } from "../config/env";
 import { MoveNoteModal } from "../features/notes/components/MoveNoteModal";
 
 const DRAG_TYPE = "application/x-note-id";
+const NO_ITEMS: NoteItem[] = [];
 
 export interface NotesPageProps {
   /** "NOTES" = your private My Drive, "SHARED_NOTES" = the Shared Drive. */
@@ -24,8 +32,22 @@ export interface NotesPageProps {
 export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
   const shared = drive === "SHARED_NOTES";
   const label = shared ? "Shared Drive" : "My Drive";
-  const { items, isLoading, isFetching, refetch, error, writable, create, createMany, update, move, remove } = useNotes(drive);
+  const { items, isLoading, isFetching, refetch, error, writable, create, createMany, applyEdit, update, move, remove } = useNotes(drive);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const navigate = useNavigate();
+  // Sharing by reference (My Drive only, your login, server auth on).
+  const canShare = drive === "NOTES" && currentRole() === "owner" && env.serverAuth;
+  const sharedQuery = useGetNotesQuery("SHARED_NOTES", { skip: !canShare });
+  const sharedItems = sharedQuery.data?.items ?? NO_ITEMS;
+  const sharedById = useMemo(() => new Map(sharedItems.map((x) => [x.id, x])), [sharedItems]);
+  const { share, unshare } = useSharing();
+  const [sharing, setSharing] = useState<NoteItem | null>(null);
+  const [unsharing, setUnsharing] = useState<NoteItem | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [transferring, setTransferring] = useState<NoteItem | null>(null);
+  // Your login can copy/move between both drives; a shared login only duplicates inside the Shared Drive.
+  const drives: DriveKey[] = currentRole() === "owner" && env.serverAuth ? ["NOTES", "SHARED_NOTES"] : [drive];
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<NoteEditorState | null>(null);
@@ -87,6 +109,9 @@ export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
             </Button>
             <Button variant="secondary" icon={<ListPlus className="size-4" />} disabled={!writable} onClick={() => setBulkOpen(true)}>
               Bulk upload
+            </Button>
+            <Button variant="secondary" icon={<FilePenLine className="size-4" />} disabled={!writable} onClick={() => setBulkEditOpen(true)}>
+              Bulk edit
             </Button>
             <Button icon={<Link2 className="size-4" />} disabled={!writable} onClick={() => setEditor({ type: "FILE", parentId: folderId })}>
               Add file
@@ -177,15 +202,29 @@ export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
         ) : (
           <ul className="divide-y divide-border">
             {list.map((i) => {
-              const isFolder = i.type === "FOLDER";
-              const info = isFolder ? null : classifyLink(i.link);
-              const sub = q ? locationOf(i) : isFolder ? `${countIn(i.id)} ${countIn(i.id) === 1 ? "item" : "items"}` : info?.host || info?.label;
+              const isShortcut = i.type === "SHORTCUT";
+              // A shortcut shows the LIVE shared item (one copy, edited from anywhere).
+              const target = isShortcut ? (sharedById.get(shortcutTarget(i) ?? "") ?? null) : null;
+              const missing = isShortcut && !target && !sharedQuery.isLoading;
+              const shown: NoteItem = target ?? i;
+              const isFolder = shown.type === "FOLDER";
+              const info = isFolder || missing ? null : classifyLink(shown.link);
+              const folderCount = (id: string) => (target ? sharedItems.filter((x) => x.parentId === id).length : countIn(id));
+              const baseSub = q ? locationOf(i) : isFolder ? `${folderCount(shown.id)} ${folderCount(shown.id) === 1 ? "item" : "items"}` : info?.host || info?.label;
+              const sub = missing ? "No longer in the Shared Drive" : isShortcut ? `Shared${baseSub ? ` · ${baseSub}` : ""}` : baseSub;
               const content = (
                 <>
-                  <NoteIcon type={i.type} link={i.link} />
+                  <span className="relative shrink-0">
+                    {missing ? <Link2 className="size-5 text-fg-subtle" aria-hidden /> : <NoteIcon type={isFolder ? "FOLDER" : "FILE"} link={shown.link} />}
+                    {isShortcut && (
+                      <span className="absolute -bottom-1 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-shared text-white ring-2 ring-surface" title="Shared">
+                        <Users className="size-2.5" aria-hidden />
+                      </span>
+                    )}
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-fg">{i.name}</span>
-                    <span className="block truncate text-xs text-fg-subtle">{sub}</span>
+                    <span className={cn("block truncate text-sm font-medium", missing ? "text-fg-subtle line-through" : "text-fg")}>{shown.name}</span>
+                    <span className={cn("block truncate text-xs", missing ? "text-danger" : isShortcut ? "text-shared" : "text-fg-subtle")}>{sub}</span>
                   </span>
                 </>
               );
@@ -210,20 +249,40 @@ export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
                     dragId === i.id && "opacity-40",
                   )}
                 >
-                  {isFolder ? (
-                    <button type="button" className={rowLink} onClick={() => open(i.id)}>
+                  {missing ? (
+                    <div className={cn(rowLink, "cursor-default")}>{content}</div>
+                  ) : isFolder ? (
+                    <button
+                      type="button"
+                      className={rowLink}
+                      // A shared folder opens in the Shared Drive, where its one live copy lives.
+                      onClick={() => (target ? navigate(`/shared-drive?folder=${encodeURIComponent(target.id)}`) : open(i.id))}
+                    >
                       {content}
                     </button>
                   ) : (
-                    <NoteLink href={i.link} className={rowLink} title={`Open ${info?.label ?? "link"}`}>
+                    <NoteLink href={shown.link} className={rowLink} title={`Open ${info?.label ?? "link"}`}>
                       {content}
                     </NoteLink>
                   )}
                   {writable && (
                     <div className="flex shrink-0 items-center lg:opacity-0 lg:transition-opacity lg:group-hover:opacity-100 lg:focus-within:opacity-100">
-                      <IconButton label={`Move ${i.name}`} icon={<FolderInput />} size="sm" onClick={() => setMoving(i)} />
-                      <IconButton label={`Edit ${i.name}`} icon={<Pencil />} size="sm" onClick={() => setEditor({ type: i.type, item: i, parentId: i.parentId })} />
-                      <IconButton label={`Delete ${i.name}`} icon={<Trash2 />} size="sm" tone="danger" onClick={() => setDeleting(i)} />
+                      <IconButton label={`Move ${shown.name}`} icon={<FolderInput />} size="sm" onClick={() => setMoving(i)} />
+                      {isShortcut ? (
+                        <IconButton label={`Stop sharing ${shown.name}`} icon={<UserMinus />} size="sm" onClick={() => setUnsharing(i)} />
+                      ) : (
+                        <>
+                          {canShare && <IconButton label={`Share ${i.name} with your study partner`} icon={<Users />} size="sm" onClick={() => setSharing(i)} />}
+                          <IconButton label={drives.length > 1 ? `Copy or move ${i.name} to another drive` : `Duplicate ${i.name}`} icon={<Copy />} size="sm" onClick={() => setTransferring(i)} />
+                          <IconButton
+                            label={`Edit ${i.name}`}
+                            icon={<Pencil />}
+                            size="sm"
+                            onClick={() => setEditor({ type: i.type === "FOLDER" ? "FOLDER" : "FILE", item: i, parentId: i.parentId })}
+                          />
+                        </>
+                      )}
+                      <IconButton label={isShortcut ? `Remove shortcut to ${shown.name}` : `Delete ${i.name}`} icon={<Trash2 />} size="sm" tone="danger" onClick={() => setDeleting(i)} />
                     </div>
                   )}
                 </li>
@@ -253,6 +312,59 @@ export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
         />
       )}
 
+      {transferring && (
+        <TransferNoteModal item={transferring} from={drive} sourceItems={items} drives={drives} onClose={() => setTransferring(null)} />
+      )}
+
+      <ConfirmDialog
+        open={sharing !== null}
+        title="Share with your study partner?"
+        confirmLabel="Share"
+        loading={shareBusy}
+        message={
+          <>
+            <span className="font-medium text-fg">{sharing?.name}</span>
+            {sharing?.type === "FOLDER" &&
+              descendantIds(items, sharing.id).length > 0 &&
+              ` and the ${descendantIds(items, sharing.id).length} ${descendantIds(items, sharing.id).length === 1 ? "item" : "items"} inside it`}{" "}
+            will
+            live in the Shared Drive, and a shortcut stays right here. There's one copy: whatever you or your partner change shows up in both places. Your partner can
+            also delete it.
+          </>
+        }
+        onCancel={() => setSharing(null)}
+        onConfirm={async () => {
+          if (!sharing) return;
+          setShareBusy(true);
+          await share(sharing, items);
+          setShareBusy(false);
+          setSharing(null);
+        }}
+      />
+      <ConfirmDialog
+        open={unsharing !== null}
+        title="Stop sharing?"
+        confirmLabel="Stop sharing"
+        loading={shareBusy}
+        message={
+          <>
+            <span className="font-medium text-fg">{unsharing ? (sharedById.get(shortcutTarget(unsharing) ?? "")?.name ?? unsharing.name) : ""}</span> comes back into
+            your private My Drive (with everything inside) and is removed from the Shared Drive. Your partner will no longer see it.
+          </>
+        }
+        onCancel={() => setUnsharing(null)}
+        onConfirm={async () => {
+          if (!unsharing) return;
+          setShareBusy(true);
+          await unshare(unsharing, sharedById.get(shortcutTarget(unsharing) ?? "") ?? null, sharedItems);
+          setShareBusy(false);
+          setUnsharing(null);
+        }}
+      />
+
+      {bulkEditOpen && (
+        <BulkEditModal folderName={folderName} folderId={folderId} items={items} onClose={() => setBulkEditOpen(false)} onApply={applyEdit} />
+      )}
       {bulkOpen && (
         <BulkAddModal folderName={folderName} onClose={() => setBulkOpen(false)} onSubmit={(files, onItem) => createMany(files, folderId, onItem)} />
       )}
@@ -273,10 +385,12 @@ export function NotesPage({ drive = "NOTES" }: NotesPageProps) {
       <ConfirmDialog
         open={deleting !== null}
         tone="danger"
-        title={deleting?.type === "FOLDER" ? "Delete folder?" : "Delete file?"}
-        confirmLabel="Delete"
+        title={deleting?.type === "SHORTCUT" ? "Remove shortcut?" : deleting?.type === "FOLDER" ? "Delete folder?" : "Delete file?"}
+        confirmLabel={deleting?.type === "SHORTCUT" ? "Remove" : "Delete"}
         message={
-          deleting?.type === "FOLDER" && deleteCount > 0 ? (
+          deleting?.type === "SHORTCUT" ? (
+            <>Only the shortcut is removed from My Drive. The shared item stays in the Shared Drive, and your partner keeps it.</>
+          ) : deleting?.type === "FOLDER" && deleteCount > 0 ? (
             <>
               <span className="font-medium text-fg">{deleting.name}</span> and the <span className="font-semibold text-fg">{deleteCount}</span>{" "}
               {deleteCount === 1 ? "item" : "items"} inside it will be removed from the {label} tab. Tip: move anything you want to keep out first.
